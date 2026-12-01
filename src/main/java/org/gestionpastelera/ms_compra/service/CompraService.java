@@ -12,7 +12,6 @@ import org.gestionpastelera.ms_compra.dto.request.DetalleCompraRequest;
 import org.gestionpastelera.ms_compra.dto.response.CompraResponse;
 import org.gestionpastelera.ms_compra.dto.response.DetalleCompraResponse;
 import org.gestionpastelera.ms_compra.enums.EstadoCompra;
-import org.gestionpastelera.ms_compra.event.SqsEventPublisher;
 import org.gestionpastelera.ms_compra.mapper.CompraMapper;
 import org.gestionpastelera.ms_compra.model.Compra;
 import org.gestionpastelera.ms_compra.model.DetalleCompra;
@@ -28,7 +27,6 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -48,7 +46,6 @@ public class CompraService {
     private final DetalleCompraRepository detalleCompraRepository;
     private final InventarioClient inventarioClient;
     private final CatalogoClient catalogoClient;
-    private final SqsEventPublisher sqsEventPublisher;
 
     private static final Pattern MESSAGE_PATTERN = Pattern.compile("\"message\"\\s*:\\s*\"([^\"]*)\"");
 
@@ -172,7 +169,6 @@ public class CompraService {
 
             LocalDate hoy = LocalDate.now();
             List<RegistrarLoteClientRequest> lotesRequest = new ArrayList<>(compraActualizada.getDetalles().size());
-            List<Map<String, Object>> detallesResumen = new ArrayList<>();
 
             for (DetalleCompra detalle : compraActualizada.getDetalles()) {
                 PastelClientResponse pastel = pastelesCatalogo.get(detalle.getCodigoPastel());
@@ -188,15 +184,6 @@ public class CompraService {
                         .compraId(compraActualizada.getId())
                         .fechaVencimiento(fechaVencimiento)
                         .build());
-
-                Map<String, Object> detMap = new LinkedHashMap<>();
-                detMap.put("codigoPastel", detalle.getCodigoPastel());
-                detMap.put("nombreProducto", detalle.getNombreProducto());
-                detMap.put("cantidad", detalle.getCantidad());
-                detMap.put("precioUnitario", detalle.getPrecioUnitario());
-                detMap.put("subtotal", detalle.getSubtotal());
-                detMap.put("fechaVencimiento", fechaVencimiento.toString());
-                detallesResumen.add(detMap);
             }
 
             try {
@@ -207,17 +194,6 @@ public class CompraService {
 
             log.info("Compra #{} marcada como RECIBIDA y {} lote(s) registrados atómicamente en ms-inventario",
                     id, lotesRequest.size());
-
-            Map<String, Object> payload = new LinkedHashMap<>();
-            payload.put("compraId", compraActualizada.getId());
-            payload.put("proveedorRut", compraActualizada.getProveedorRut());
-            payload.put("proveedorNombre", compraActualizada.getProveedorNombre());
-            payload.put("totalProductos", compraActualizada.getTotalProductos());
-            payload.put("costoTransporte", compraActualizada.getCostoTransporte());
-            payload.put("totalCompra", compraActualizada.getTotalCompra());
-            payload.put("cantidadLotes", detallesResumen.size());
-            payload.put("detalles", detallesResumen);
-            sqsEventPublisher.publicarEvento("COMPRA_RECIBIDA", payload);
         }
 
         return compraMapper.toResponse(compraActualizada);
